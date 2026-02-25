@@ -10,6 +10,10 @@
 #include "ssd1306.h" // LEDライブラリ
 #include "sht31.h"  // 温度センサ
 
+#include "HighTempStrategy.h"
+#include "TempSubject.h"
+#include "TempDataObserver.h"
+
 // I2C defines
 // This example will use I2C0 on GPIO8 (SDA) and GPIO9 (SCL) running at 400KHz.
 // Pins can be changed, see the GPIO function select table in the datasheet for information on GPIO assignments
@@ -62,9 +66,12 @@ int main()
         return -1;
     }
 
-    // while (true) {
+    // 温度監視オブザーバーパターンの組み立て
+    HighTempStrategy strategy;
+    TempSubject subject(&strategy);
+    TempDataObserver dataObs; // データを預かる役
 
-    // }
+    subject.attach(&dataObs); // 登録
 
     // I2C Initialisation. Using it at 400Khz.
     i2c_init(I2C_PORT, 400*1000);
@@ -104,29 +111,43 @@ int main()
     // ライブラリの仕様に合わせてインスタンスを作成
     pico_ssd1306::SSD1306 display(I2C_PORT, OLED_ADDR, pico_ssd1306::Size::W128xH64);
 
+    // OLED表示の初期化
+    display.clear();
+    drawText(&display, font_8x8, "PICO 2 MONITOR", 0, 0);
+
     while (true) {
         ///////////////// 温度センサの処理 /////////////////
         // 2. 使うときは SensorBase_Temp 型として扱う
         // もしセンサーをBME280に変えても、この下の行は1文字も変えなくてOK！
         SensorData result = mySensor->read();
-
-        // OLED表示の更新（resultの中身を反映させる）
-        display.clear();
-        drawText(&display, font_8x8, "PICO 2 MONITOR", 0, 0);
         
         if (result.success) {
+            // ★通知を送る
+            // これにより、内部でStrategy判定が行われ、dataObsに値が入ります
+            subject.updateTemperature(result.temperature);
             printf("Temp: %.1f\n", result.temperature);
-            
-            // 文字列を作ってOLEDに表示
-            char temp_str[16];
-            sprintf(temp_str, "Temp: %.1f C", result.temperature);
-            drawText(&display, font_8x8, temp_str, 0, 16);
 
-            // --- 警告 ---
-            // TDDで検証済みのフラグをそのまま使う！
-            if (result.is_high_temp_warning) {
-                sprintf(temp_str, "!!! WARNING !!!");
-                drawText(&display, font_8x8, temp_str, 0, 32);
+
+            // ★変化があった時だけ、重い処理（画面更新）を行う
+            if (dataObs.checkChanged()) {
+                printf("表示を更新します: %.2f C\n", dataObs.getTemp());
+                // dataObs から最新の状態を取り出して使う
+                float temp = dataObs.getTemp();
+                bool warning = dataObs.isWarning();
+                // 文字列を作ってOLEDに表示
+                char temp_str[16];
+                
+                display.clear();
+                drawText(&display, font_8x8, "PICO 2 MONITOR", 0, 0);
+                sprintf(temp_str, "Temp: %.1f C", temp);
+                drawText(&display, font_8x8, temp_str, 0, 16);
+
+                // --- 警告 ---
+                // TDDで検証済みのフラグをそのまま使う！
+                if (warning) {
+                    sprintf(temp_str, "!!! WARNING !!!");
+                    drawText(&display, font_8x8, temp_str, 0, 32);
+                }
             }
         } else {
             drawText(&display, font_8x8, "Temp: ERROR", 0, 32);

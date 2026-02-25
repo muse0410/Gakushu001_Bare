@@ -13,6 +13,7 @@ FetchContent_MakeAvailable(googletest)
 # テスト実行ファイルの定義
 add_executable(unit_tests 
     test_main.cpp
+    test_main_ObserverPattern.cpp
     # テストしたいソースを追加（ただしハードウェア非依存なもの）
     ../driver/sht31/SHT31.cpp
 )
@@ -26,7 +27,7 @@ target_include_directories(unit_tests PRIVATE
 # GTestをリンク
 # ★ここが重要：gtest だけでなく gmock もリンクする
 target_link_libraries(unit_tests PRIVATE 
-    gtest_main 
+    gtest_main
     gmock       # これが必要！
 )
 
