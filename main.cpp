@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <vector>
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
 #include "hardware/uart.h"
@@ -6,6 +7,9 @@
 #include "SensorBase_Temp.h"
 #include "PicoI2C.h"
 #include "pico/cyw43_arch.h" // 無線チップ制御用ライブラリ
+
+#include "InputManager.h"   //スイッチ監視用
+#include "IGamepadObserver.h"
 
 #include "ssd1306.h" // LEDライブラリ
 #include "sht31.h"  // 温度センサ
@@ -53,7 +57,54 @@ bool repeating_timer_callback(struct repeating_timer *t) {
     printf("Timer Tick: LED is %s\n", led_state ? "ON" : "OFF");
     return true; 
 }
+#if 1
 
+class DebugInputHandler : public IGamepadObserver {
+public:
+    void onButtonChange(GBButton button, bool isPressed) override {
+        // 押された瞬間（isPressed == true）だけ表示する
+        if (isPressed) {
+            const char* name = "";
+            switch(button) {
+                case GBButton::Button_A:      name = "A"; break;
+                case GBButton::Button_B:      name = "B"; break;
+                case GBButton::Button_UP:     name = "UP"; break;
+                case GBButton::Button_DOWN:   name = "DOWN"; break;
+                case GBButton::Button_LEFT:   name = "LEFT"; break;
+                case GBButton::Button_RIGHT:  name = "RIGHT"; break;
+                case GBButton::Button_START:  name = "START"; break;
+                case GBButton::Button_SELECT: name = "SELECT"; break;
+            }
+            printf("Button %s is Pressed!\n", name);
+        }
+    }
+};
+#else
+// 画面制御を担当するクラス (Observerの実装)
+class ScreenController : public IGamepadObserver {
+private:
+    pico_ssd1306::SSD1306* _display;
+public:
+    ScreenController(pico_ssd1306::SSD1306* display) : _display(display) {}
+
+    // ボタンの状態が変わった時に自動で呼ばれる
+    void onButtonChange(GBButton button, bool isPressed) override {
+        _display->clear();
+        
+        if (isPressed) {
+            // 押されたボタンに応じて表示を変える
+            // GBButtonの定義に合わせて適宜修正してください
+            char buf[32];
+            snprintf(buf, sizeof(buf), "PUSH: %d", static_cast<int>(button));
+            drawText(_display, font_8x8, buf, 0, 0);
+        } else {
+            drawText(_display, font_8x8, "READY...", 0, 0);
+        }
+        
+        _display->sendBuffer();
+    }
+};
+#endif
 // ... (前略：includeやdefineはそのまま) ...
 
 int main()
@@ -71,7 +122,7 @@ int main()
     TempSubject subject(&strategy);
     TempDataObserver dataObs; // データを預かる役
 
-    subject.attach(&dataObs); // 登録
+    subject.attach(&dataObs); // オブザーバー登録
 
     // I2C Initialisation. Using it at 400Khz.
     i2c_init(I2C_PORT, 400*1000);
@@ -111,11 +162,32 @@ int main()
     // ライブラリの仕様に合わせてインスタンスを作成
     pico_ssd1306::SSD1306 display(I2C_PORT, OLED_ADDR, pico_ssd1306::Size::W128xH64);
 
+    // 入力管理クラスを作成
+    InputManager inputManager;
+#if 1
+    // デバッグ用ハンドラを登録
+    DebugInputHandler debugHandler;
+    inputManager.addObserver(&debugHandler);
+#else
+    ScreenController controller(&display);
+    // ★ ここでオブザーバー登録！
+    // input（InputManager）の中にある observers リストに 
+    // controller（ScreenController）の住所（ポインタ）を渡します。
+    inputManager.addObserver(&controller);
+#endif
+
     // OLED表示の初期化
     display.clear();
     drawText(&display, font_8x8, "PICO 2 MONITOR", 0, 0);
 
     while (true) {
+#if 1
+        // 入力状態の監視と通知の実行
+        inputManager.update();
+
+        // 10ms待機 (約100fpsのレスポンス)
+        sleep_ms(10);
+#else
         ///////////////// 温度センサの処理 /////////////////
         // 2. 使うときは SensorBase_Temp 型として扱う
         // もしセンサーをBME280に変えても、この下の行は1文字も変えなくてOK！
@@ -155,5 +227,6 @@ int main()
 
         display.sendBuffer();
         sleep_ms(1000);
+#endif
     }
 }

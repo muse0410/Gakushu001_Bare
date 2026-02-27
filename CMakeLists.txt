@@ -39,6 +39,7 @@ pico_sdk_init()
 # 1. 実行ファイルに使用する全ファイルをリストアップ
 add_executable(Gakushu_Bare
     main.cpp
+    InputManager.cpp
     driver/sht31/SHT31.cpp
     lib/pico-ssd1306/ssd1306.cpp
     lib/pico-ssd1306/frameBuffer/FrameBuffer.cpp
@@ -67,6 +68,7 @@ target_link_libraries(Gakushu_Bare
 
 include_directories(
     interface
+    inc
     driver/sht31
     lib/pico-ssd1306
     lib/pico-ssd1306/frameBuffer
